@@ -111,7 +111,7 @@ and tools like `glow` see the original text. Set `NO_COLOR` (or use
 
 | Tool | Behavior |
 | --- | --- |
-| `read` | Read up to 64 KiB of UTF-8 text |
+| `read` | Read UTF-8 text, optionally a line range; up to 64 KiB per call, with larger files read in pages |
 | `write` | Create or overwrite a UTF-8 file; parent directory must exist |
 | `edit` | Replace exactly one occurrence of text; reject missing or ambiguous matches; files up to 1 MiB |
 | `shell` | Run `/bin/sh -c`; capture combined stdout/stderr, exit status, and signal |

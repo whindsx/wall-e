@@ -20,6 +20,27 @@ like(call('edit',path=>'a.txt',old=>'missing',new=>'x')->{error}, qr/not found/,
 call('write',path=>'a.txt',content=>'xx');
 like(call('edit',path=>'a.txt',old=>'x',new=>'y')->{error}, qr/ambiguous/, 'ambiguous edit fails');
 like(call('read',path=>'.')->{error}, qr/regular file/, 'reject directory');
+# Paged reads: line ranges, and large files in 64 KiB pieces instead of an error.
+write_file('lines.txt', join '', map { "line $_\n" } 1..10);
+is_deeply(call('read',path=>'lines.txt',offset=>3,limit=>2), {output=>"line 3\nline 4\n", next_offset=>5}, 'offset and limit');
+is(call('read',path=>'lines.txt',offset=>9)->{output}, "line 9\nline 10\n", 'offset to end of file');
+ok(!exists call('read',path=>'lines.txt',offset=>9)->{next_offset}, 'no next_offset at end of file');
+is_deeply(call('read',path=>'lines.txt',offset=>undef,limit=>undef), call('read',path=>'lines.txt'), 'null means whole file');
+like(call('read',path=>'lines.txt',offset=>11)->{error}, qr/past the end.*10 lines/, 'offset past end');
+like(call('read',path=>'lines.txt',offset=>0)->{error}, qr/at least 1/, 'offset must be positive');
+like(call('read',path=>'lines.txt',limit=>'2x')->{error}, qr/whole number/, 'limit must be a number');
+write_file('big.txt', join '', map { sprintf "%07d %s\n", $_, 'x' x 92 } 1..1000);
+{
+    my $first = call('read',path=>'big.txt');
+    ok(length($first->{output}) <= 65536 && $first->{output} =~ /\n\z/, 'large file returns whole lines within 64 KiB');
+    my $next = $first->{next_offset};
+    is($next, 649, 'next_offset continues after the last whole line (648 lines of 101 bytes fit)');
+    my $rest = call('read',path=>'big.txt',offset=>$next);
+    ok(!exists $rest->{next_offset}, 'second page reaches the end');
+    is($first->{output} . $rest->{output}, read_file('big.txt', 1024*1024), 'pages join to the whole file');
+}
+write_file('long.txt', 'y' x 70000);
+like(call('read',path=>'long.txt')->{error}, qr/Line 1 is longer than 64 KiB/, 'single huge line refused');
 like(call('nope')->{error}, qr/Unknown/, 'unknown tool fails');
 my $res = call('shell',command=>'printf hello; printf error >&2; exit 7');
 is($res->{output}, 'helloerror', 'capture stdout and stderr');
@@ -72,6 +93,7 @@ is_deeply($first->{include},['reasoning.encrypted_content'],'request encrypted r
 is($first->{tools}[0]{type},'function','Responses tool schema');
 is_deeply([map { $_->{name} } @{$first->{tools}}],[qw(read write edit shell)],'all tools offered by default');
 is_deeply([map { $_->{name} } @{tools(1)}],['read'],'read-only offers only read');
+is_deeply($first->{tools}[0]{parameters}{required},[qw(path offset limit)],'strict read schema lists every field');
 my $second=$http->{requests}[1]{body};
 is($second->{input}[1]{encrypted_content},'opaque','reasoning replayed');
 is($second->{input}[3]{call_id},'c1','tool result linked');

@@ -20,11 +20,20 @@ sub schema {
         parameters => { type => 'object', properties => { map { $_ => {type=>'string'} } @fields },
             required => \@fields, additionalProperties => JSON::PP::false } };
 }
+sub read_schema {
+    my $tool = schema('read', 'Read a UTF-8 text file, up to 64 KiB per call. offset is the first line to read ' .
+        '(1-based) and limit the most lines to return; pass null for the whole file. If more remains, ' .
+        'the result includes next_offset: call again with that offset to continue.', 'path');
+    my $p = $tool->{parameters};
+    $p->{properties}{$_} = {type=>['integer', 'null'], minimum=>1} for qw(offset limit);
+    push @{$p->{required}}, qw(offset limit);
+    return $tool;
+}
 sub tools {
     my ($read_only) = @_;
-    return [ schema('read', 'Read a UTF-8 text file (maximum 64 KiB).', 'path') ] if $read_only;
+    return [ read_schema() ] if $read_only;
     return [
-        schema('read', 'Read a UTF-8 text file (maximum 64 KiB). Use shell for slices of larger files.', 'path'),
+        read_schema(),
         schema('write', 'Create or overwrite a UTF-8 text file. Parent directory must exist.', 'path', 'content'),
         schema('edit', 'Replace exactly one occurrence of old text with new text. Fails if missing or ambiguous.', 'path', 'old', 'new'),
         schema('shell', 'Run a POSIX shell command in the working directory. Each call starts a fresh shell; use cd inside the command if needed.', 'command'),
@@ -44,6 +53,28 @@ sub read_file {
     }
     close $fh;
     return decode('UTF-8', $bytes, FB_DEFAULT);
+}
+# Lines offset.. of a file, stopping at limit lines or 64 KiB, whichever comes first.
+sub read_lines {
+    my ($path, $offset, $limit) = @_;
+    $offset //= 1;
+    open my $fh, '<:raw', $path or die "read $path: $!\n";
+    die "Not a regular file: $path\n" unless -f $fh;
+    my ($bytes, $line, $count) = ('', 0, 0);
+    while (defined(my $text = readline $fh)) {
+        $line++;
+        next if $line < $offset;
+        if ($limit && $count >= $limit or length($bytes) + length($text) > 65536) {
+            die "Line $line is longer than 64 KiB; use shell to read part of it\n" unless $count;
+            close $fh;
+            return {output=>decode('UTF-8', $bytes, FB_DEFAULT), next_offset=>$line};
+        }
+        $bytes .= $text;
+        $count++;
+    }
+    close $fh;
+    die "offset $offset is past the end of the file ($line lines)\n" if $offset > 1 && $offset > $line;
+    return {output=>decode('UTF-8', $bytes, FB_DEFAULT)};
 }
 sub write_file {
     my ($path, $text) = @_;
@@ -164,10 +195,19 @@ sub execute {
         my %fields = (read=>['path'], write=>['path','content'], edit=>['path','old','new'], shell=>['command']);
         die "Unknown tool: $name\n" unless $fields{$name};
         for (@{$fields{$name}}) { die "Missing/string argument required: $_\n" if !defined($a->{$_}) || ref($a->{$_}) }
+        if ($name eq 'read') {
+            for (qw(offset limit)) {
+                die "$_ must be a whole number of at least 1, or null\n"
+                    if defined($a->{$_}) && (ref($a->{$_}) || $a->{$_} !~ /\A[1-9][0-9]*\z/);
+            }
+        }
         # The approval prompt shows the details itself; otherwise log the call.
-        print STDERR "[$name] ", visible($a->{path} // $a->{command}), "\n" if $name eq 'read' || $self->{yes} || !-t STDIN;
+        my $start = $a->{offset} // 1;
+        my $from = $name ne 'read' ? '' : $a->{limit} ? " (lines $start-" . ($start + $a->{limit} - 1) . ')'
+            : $a->{offset} ? " (from line $start)" : '';
+        print STDERR "[$name] ", visible($a->{path} // $a->{command}), "$from\n" if $name eq 'read' || $self->{yes} || !-t STDIN;
         if ($name ne 'read' and my $why = denial($self, $name, $a)) { $self->{denied}++; return {error=>$why} }
-        return {output=>read_file($a->{path}, 65536)} if $name eq 'read';
+        return read_lines($a->{path}, $a->{offset}, $a->{limit}) if $name eq 'read';
         return {output=>write_file($a->{path}, $a->{content})} if $name eq 'write';
         if ($name eq 'edit') {
             die "old text must not be empty\n" unless length $a->{old};
