@@ -80,6 +80,9 @@ cd /path/to/project
 # Complete one task and exit.
 wall-e 'Find the failing test and fix it'
 
+# Or type or paste the task at a prompt.
+wall-e
+
 # Choose a model and reasoning effort explicitly.
 wall-e --model MODEL_ID --reasoning medium 'Review the last commit'
 
@@ -92,6 +95,13 @@ printf '%s\n' 'Explain this repository' | wall-e
 # Pipe in context for the task.
 cat error.log | wall-e 'Explain this error'
 ```
+
+With no task words on a terminal, wall-e prompts for the task. Pasting is safe:
+newlines in pasted text never start the run, and multi-line pastes show as
+`[Pasted text #1, 12 lines]`. Enter runs the task once; Backspace deletes a
+character or a whole paste, Ctrl-U clears, and Ctrl-C cancels (exit `130`).
+The task is still one-shot: when it finishes, wall-e exits. Pasting relies on
+the terminal's bracketed paste mode, which modern terminals and tmux support.
 
 Piped or redirected stdin is appended to the task words; with no task words,
 it is the task. Piped input leaves no terminal for approvals, so that run is

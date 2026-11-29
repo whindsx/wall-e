@@ -341,6 +341,109 @@ sub check_base {
     print STDERR "Warning: unencrypted HTTP; prompts, tool output and any API key are sent in cleartext to $base\n";
     return $base;
 }
+# Task prompt editor. $next returns raw terminal bytes (undef at EOF); display goes to $out.
+# Enter submits; bracketed pastes keep their newlines and show as a placeholder when multi-line or long.
+# Returns the task, or undef if cancelled.
+sub prompt_task {
+    my ($next, $out, $cols) = @_;
+    my ($buf, @parts, $pastes, $drawn) = ('');
+    ($pastes, $drawn) = (0, 0);
+    my $byte = sub {
+        while (!length $buf) { my $chunk = $next->(); return undef unless defined $chunk; $buf .= $chunk }
+        return substr($buf, 0, 1, '');
+    };
+    my $shown = sub { '> ' . join '', map { $_->{label} // ($_->{text} =~ tr/\t/ /r) } @parts };
+    my $shown_length = sub { length $shown->() };
+    # Rows above the cursor that the prompt occupies, so a redraw can return to its start.
+    my $redraw = sub {
+        my $line = $shown->();
+        print {$out} ($drawn ? "\e[${drawn}A" : ''), "\r\e[J", $line;
+        $drawn = int((length($line) - 1) / $cols);
+    };
+    my $task = sub {
+        my $t = '';
+        for (@parts) {
+            if (defined $_->{label}) { $t .= "\n" if length $t && $t !~ /\n\z/; $t .= $_->{text}; $t .= "\n" if $t !~ /\n\z/ }
+            else { $t .= $_->{text} }
+        }
+        return $t;
+    };
+    my $add = sub {
+        my ($text) = @_;
+        if (@parts && !defined $parts[-1]{label}) { $parts[-1]{text} .= $text } else { push @parts, {text=>$text} }
+    };
+    $redraw->();
+    while (defined(my $c = $byte->())) {
+        if ($c eq "\r" || $c eq "\n") {
+            next unless $task->() =~ /\S/;
+            print {$out} "\n";
+            return $task->();
+        } elsif ($c eq "\x03" || ($c eq "\x04" && !@parts)) {
+            print {$out} "\n";
+            return undef;
+        } elsif ($c eq "\x7f" || $c eq "\x08") {
+            if (@parts && !defined $parts[-1]{label} && length $parts[-1]{text} > 1) { chop $parts[-1]{text} } else { pop @parts }
+        } elsif ($c eq "\x15") {
+            @parts = ();
+        } elsif ($c eq "\e") {
+            my $kind = $byte->() // last;
+            next unless $kind eq '[' || $kind eq 'O';
+            my $seq = '';
+            while (defined(my $d = $byte->())) { $seq .= $d; last if $kind eq 'O' || $d =~ /[\x40-\x7e]/ }
+            next unless $seq eq '200~';
+            my $raw = '';
+            while (defined(my $d = $byte->())) { $raw .= $d; last if substr($raw, -6) eq "\e[201~" }
+            $raw =~ s/\e\[201~\z//;
+            my $text = decode('UTF-8', $raw, FB_DEFAULT) =~ s/\r\n?/\n/gr;
+            my $lines = () = $text =~ /\n/g;
+            $lines++ if length $text && $text !~ /\n\z/;
+            if ($lines > 1 || length $text > 1000) {
+                $pastes++;
+                push @parts, {text=>$text, label=>"[Pasted text #$pastes, " . ($lines > 1 ? "$lines lines" : length($text) . ' characters') . ']'};
+            } else {
+                $add->($text =~ s/\n//gr);
+            }
+        } elsif ($c eq "\t" || ord($c) >= 0x20) {
+            my $need = ord($c) >= 0xf0 ? 3 : ord($c) >= 0xe0 ? 2 : ord($c) >= 0xc0 ? 1 : 0;
+            for (1..$need) { $c .= $byte->() // '' }
+            my $char = decode('UTF-8', $c, FB_DEFAULT);
+            $add->($char);
+            # Typing at the end of the line only needs the new character drawn.
+            print {$out} $char eq "\t" ? ' ' : $char;
+            $drawn = int(($shown_length->() - 1) / $cols);
+            next;
+        } else {
+            next;
+        }
+        $redraw->();
+    }
+    print {$out} "\n";
+    return undef;
+}
+# Put the terminal in raw mode with bracketed paste for prompt_task, restoring it on every exit path.
+sub read_task_tty {
+    my $fd = fileno(STDIN);
+    my $cols = (split ' ', `stty size 2>/dev/null` // '')[1] || 80;
+    my $saved = POSIX::Termios->new;
+    $saved->getattr($fd) or die "Cannot read terminal settings: $!\n";
+    my $raw = POSIX::Termios->new;
+    $raw->getattr($fd);
+    $raw->setlflag($raw->getlflag & ~(POSIX::ECHO() | POSIX::ICANON() | POSIX::ISIG() | POSIX::IEXTEN()));
+    $raw->setiflag($raw->getiflag & ~(POSIX::ICRNL() | POSIX::IXON()));
+    $raw->setcc(POSIX::VMIN(), 1);
+    $raw->setcc(POSIX::VTIME(), 0);
+    my $restore = sub { print STDERR "\e[?2004l"; $saved->setattr($fd, POSIX::TCSANOW()) };
+    local $SIG{TERM} = local $SIG{HUP} = sub { $restore->(); exit 130 };
+    my $hint = 'Type or paste the task. Enter runs it; Ctrl-C cancels.';
+    print STDERR color_ok(\*STDERR) ? style('d', $hint) : $hint, "\n";
+    $raw->setattr($fd, POSIX::TCSANOW()) or die "Cannot set terminal mode: $!\n";
+    print STDERR "\e[?2004h";
+    my $task = eval { prompt_task(sub { my $n = POSIX::read($fd, my $b, 4096); return $n ? $b : undef }, \*STDERR, $cols) };
+    my $error = $@;
+    $restore->();
+    die $error if $error;
+    return $task;
+}
 # Task words, with any piped text appended; piped text alone when there are no words.
 sub task_text {
     my ($args, $stdin) = @_;
@@ -357,13 +460,15 @@ sub main {
         'yes|y'=>\$o{yes}, 'timeout=i'=>\$o{timeout}, 'max-steps=i'=>\$o{max_steps}, 'help|h'=>\$o{help}) or die "Use --help\n";
     if ($o{help}) {
         print "Usage: wall-e [--model MODEL] [--yes] [--reasoning EFFORT] TASK ...\n",
-            "Runs one task and exits. Piped stdin is appended to TASK, or is the task if TASK is omitted.\n",
+            "Runs one task and exits. Without TASK, prompts for it on a terminal (paste freely; Enter runs it).\n",
+            "Piped stdin is appended to TASK, or is the task if TASK is omitted.\n",
             "Options: --base-url URL --timeout SECONDS --max-steps N\n",
             "Environment: WALLE_BASE_URL, WALLE_MODEL, WALLE_API_KEY (optional)\n",
             "Shell commands and file changes require approval on a terminal, or --yes.\n";
         return 0;
     }
-    die "No task: pass it as an argument, or pipe it on stdin. See --help\n" unless @args || !-t STDIN;
+    my $ask = !@args && -t STDIN;
+    die "No task: pass it as an argument, or pipe it on stdin. See --help\n" if $ask && !-t STDERR;
     die "Set WALLE_BASE_URL or pass --base-url (e.g. https://api.openai.com/v1)\n" unless $o{base};
     die "Set WALLE_MODEL or pass --model with your API model ID\n" unless $o{model};
     # Only WALLE_API_KEY is used, so a provider key exported for other tools is never sent elsewhere.
@@ -390,6 +495,11 @@ sub main {
     # Read piped or redirected stdin; skip terminals and devices such as /dev/null.
     my $stdin = !-t STDIN && (-p STDIN || -f STDIN || !@args) ? do { local $/; <STDIN> } : undef;
     my $prompt = task_text(\@args, $stdin);
+    if ($ask) {
+        # A dumb terminal gets a plain line read; others get the paste-aware prompt.
+        if (($ENV{TERM} // '') eq 'dumb') { print STDERR '> '; $prompt = <STDIN> // '' }
+        else { $prompt = read_task_tty() // return 130 }
+    }
     die "Empty task\n" unless $prompt =~ /\S/;
     turn(\%o, [], $prompt);
     # Denied actions mean the task did not run as asked; let scripts see that.
@@ -403,6 +513,8 @@ unless (caller) {
     binmode STDIN, ':encoding(UTF-8)';
     binmode STDOUT, ':encoding(UTF-8)';
     binmode STDERR, ':encoding(UTF-8)';
+    # The encoding layer buffers STDERR; prompts and progress must appear at once.
+    STDERR->autoflush(1);
     $| = 1;
     my $code;
     my $ok = eval { $code = main(@ARGV); 1 };

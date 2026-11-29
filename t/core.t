@@ -173,6 +173,37 @@ is(task_text([qw(explain this)], undef), 'explain this', 'task words joined');
 is(task_text([], "piped task\n"), "piped task\n", 'piped text alone is the task');
 is(task_text(['Explain this error'], "boom\n"), "Explain this error\n\nStandard input:\nboom\n", 'piped text appended to task words');
 is(task_text(['task'], " \n"), 'task', 'blank piped text ignored');
+# Task prompt: feed raw terminal bytes, check the task and what was drawn.
+sub keys_in {
+    my ($bytes, $cols) = @_;
+    my @chunks = ($bytes);
+    my $shown = '';
+    open my $out, '>:encoding(UTF-8)', \$shown or die $!;
+    my $task = prompt_task(sub { shift @chunks }, $out, $cols // 80);
+    close $out;
+    $shown = Encode::decode('UTF-8', $shown);
+    return ($task, $shown);
+}
+is((keys_in("fix it\r"))[0], 'fix it', 'typed task submitted on Enter');
+is((keys_in("fixx\x7f it\r"))[0], 'fix it', 'backspace deletes a character');
+is((keys_in("caf\xc3\xa9\r"))[0], 'café', 'UTF-8 typing');
+is((keys_in("\r\rgo\r"))[0], 'go', 'Enter on an empty prompt does nothing');
+ok(!defined((keys_in("half typed\x03"))[0]), 'Ctrl-C cancels');
+ok(!defined((keys_in("\x04"))[0]), 'Ctrl-D on empty prompt cancels');
+ok(!defined((keys_in("no enter"))[0]), 'EOF without Enter cancels');
+is((keys_in("junk\x15ok\r"))[0], 'ok', 'Ctrl-U clears');
+is((keys_in("a\e[Db\eOAc\r"))[0], 'abc', 'arrow keys ignored');
+{
+    my ($task, $shown) = keys_in("Explain:\e[200~line 1\r\nline 2\rline 3\e[201~\r");
+    is($task, "Explain:\nline 1\nline 2\nline 3\n", 'multi-line paste kept on its own lines, newlines normalized');
+    like($shown, qr/> Explain:\[Pasted text #1, 3 lines\]/, 'multi-line paste shown as a placeholder');
+    unlike($shown, qr/line 2/, 'pasted text not echoed');
+}
+is((keys_in("\e[200~one line\e[201~ please\r"))[0], 'one line please', 'single-line paste inline');
+like((keys_in("\e[200~" . ('z' x 1500) . "\e[201~\r"))[1], qr/\[Pasted text #1, 1500 characters\]/, 'long single line collapsed');
+is((keys_in("x \e[200~a\nb\e[201~\x7f\r"))[0], 'x ', 'backspace removes a whole paste');
+like((keys_in("\e[200~a\nb\e[201~\e[200~c\nd\e[201~\r"))[1], qr/#1, 2 lines\]\[Pasted text #2, 2 lines\]/, 'pastes numbered');
+like((keys_in(('w' x 25) . "\x7f\r", 10))[1], qr/\e\[2A\r\e\[J> w{22}/, 'redraw moves up over wrapped rows');
 # End to end: run the executable against a local server that asks for one write.
 sub serve {
     my @bodies = @_;
