@@ -182,6 +182,10 @@ reasoning and linked tool results. This flag is not a guarantee about a
 provider's broader retention policies. If a run fails partway, any actions
 already performed remain in effect.
 
+History is not trimmed or summarized. If a run outgrows the model's context
+window, the server rejects the request and wall-e stops with an error saying
+so (exit `1`).
+
 One-shot runs exit `0` on success and `1` on errors (API failure, step limit,
 bad options). They exit `2` if any shell call or file change was denied,
 because the task did not run as asked. A read-only run (no terminal, no

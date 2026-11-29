@@ -223,6 +223,20 @@ sub execute {
     return {error=>"$@"} if $@;
     return $result;
 }
+# A readable message when the server rejects the conversation as too long for the model, else undef.
+# Recognizes llama.cpp (exceed_context_size_error) and OpenAI-style (context_length_exceeded) errors.
+sub context_error {
+    my ($content) = @_;
+    my $error = eval { decode_json($content // '')->{error} };
+    return undef unless ref($error) eq 'HASH';
+    my $message = ref($error->{message}) ? '' : $error->{message} // '';
+    return undef unless grep { ($_ // '') =~ /\A(?:exceed_context_size_error|context_length_exceeded)\z/ } @{$error}{qw(type code)};
+    my ($used, $limit) = @{$error}{qw(n_prompt_tokens n_ctx)};
+    ($limit, $used) = ($1, $2) if !$limit && $message =~ /maximum context length is (\d+) tokens.*?(\d+) tokens/s;
+    my $size = $used && $limit ? " ($used tokens; the limit is $limit)" : '';
+    return "The conversation outgrew the model's context window$size. Changes already made remain.\n" .
+        "Try a narrower task, or a model or server with a larger context (for llama.cpp, -c).\n";
+}
 sub request {
     my ($self, $history) = @_;
     my $body = { model=>$self->{model}, instructions=>$self->{instructions},
@@ -232,7 +246,8 @@ sub request {
     my $res = $self->{http}->post("$self->{base}/responses", {
         headers=>{'Content-Type'=>'application/json', ($self->{key} ? (Authorization=>"Bearer $self->{key}") : ())},
         content=>encode_json($body) });
-    die "HTTP $res->{status} $res->{reason}: " . substr($res->{content} // '',0,2000) . "\n" unless $res->{success};
+    die context_error($res->{content}) // "HTTP $res->{status} $res->{reason}: " . substr($res->{content} // '',0,2000) . "\n"
+        unless $res->{success};
     my $data = decode_json($res->{content});
     die "API response is not completed: " . encode_json($data->{error} // $data->{incomplete_details} // $data->{status}) . "\n"
         unless ($data->{status} // '') eq 'completed';

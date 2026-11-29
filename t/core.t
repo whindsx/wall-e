@@ -115,6 +115,23 @@ $agent->{max_steps}=1;
 $agent->{http}=bless {requests=>[]}, 'MockHTTP';
 eval { turn($agent, [], 'read again') };
 like($@,qr/Step limit/,'loop budget enforced');
+# Context overflow gets a readable error instead of raw JSON.
+like(context_error(encode_json({error=>{code=>400,type=>'exceed_context_size_error',message=>'too big',n_prompt_tokens=>144949,n_ctx=>65536}})),
+    qr/outgrew the model's context window \(144949 tokens; the limit is 65536\)\. Changes already made remain/, 'llama.cpp context error');
+like(context_error(encode_json({error=>{code=>'context_length_exceeded',message=>"This model's maximum context length is 128000 tokens. However, your messages resulted in 130500 tokens."}})),
+    qr/\(130500 tokens; the limit is 128000\)/, 'OpenAI context error');
+like(context_error(encode_json({error=>{code=>'context_length_exceeded',message=>'Input too long.'}})), qr/context window\. Changes/, 'context error without numbers');
+ok(!defined context_error(encode_json({error=>{code=>'invalid_api_key',message=>'bad key'}})), 'other errors left alone');
+ok(!defined context_error('<html>bad gateway</html>'), 'non-JSON errors left alone');
+{
+    package MockFail;
+    sub post { return {success=>'', status=>400, reason=>'Bad Request', content=>JSON::PP::encode_json({error=>{type=>'exceed_context_size_error',n_prompt_tokens=>9,n_ctx=>8}})} }
+}
+{
+    local $agent->{http} = bless {}, 'MockFail';
+    eval { turn($agent, [], 'too long') };
+    like($@, qr/\A\QThe conversation outgrew the model's context window (9 tokens; the limit is 8)\E/, 'turn dies with the readable message');
+}
 is(check_base('https://api.example.com/v1/'), 'https://api.example.com/v1', 'HTTPS accepted, slash trimmed');
 like((eval { check_base('ftp://gpu-box/v1') }, $@), qr/https:\/\//, 'other schemes refused');
 {
