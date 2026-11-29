@@ -168,6 +168,11 @@ is((approval_text('write', {path=>'new.txt', content=>"x\n"}, 0, 0))[0], "Write 
 }
 like((approval_text('shell', {command=>"echo ok\e[2K\rrm -rf ~ \x{202e}x"}, 0, 0))[0], qr/\\x\{1b\}\[2K\\x\{d\}rm -rf ~ \\x\{202e\}x/, 'control and bidi characters escaped');
 like((approval_text('shell', {command=>'ls'}, 0, 1))[0], qr/\e\[1mRun shell command:/, 'color when enabled');
+# Task text: words, piped text, or both.
+is(task_text([qw(explain this)], undef), 'explain this', 'task words joined');
+is(task_text([], "piped task\n"), "piped task\n", 'piped text alone is the task');
+is(task_text(['Explain this error'], "boom\n"), "Explain this error\n\nStandard input:\nboom\n", 'piped text appended to task words');
+is(task_text(['task'], " \n"), 'task', 'blank piped text ignored');
 # End to end: run the executable against a local server that asks for one write.
 sub serve {
     my @bodies = @_;

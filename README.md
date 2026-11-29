@@ -88,12 +88,15 @@ wall-e --yes 'Run the tests and fix the failure'
 
 # Read a task from stdin.
 printf '%s\n' 'Explain this repository' | wall-e
+
+# Pipe in context for the task.
+cat error.log | wall-e 'Explain this error'
 ```
 
-When a task argument is supplied, it is used as the prompt. Stdin is read
-as the task only when no task argument is supplied and stdin is not a terminal.
-A piped task leaves no terminal for approvals, so that run is read-only unless
-`--yes` is set.
+Piped or redirected stdin is appended to the task words; with no task words,
+it is the task. Piped input leaves no terminal for approvals, so that run is
+read-only unless `--yes` is set. wall-e reads stdin to the end before starting,
+so with a task argument and a stdin that never closes, use `</dev/null`.
 
 ## Terminal behavior
 

@@ -341,6 +341,14 @@ sub check_base {
     print STDERR "Warning: unencrypted HTTP; prompts, tool output and any API key are sent in cleartext to $base\n";
     return $base;
 }
+# Task words, with any piped text appended; piped text alone when there are no words.
+sub task_text {
+    my ($args, $stdin) = @_;
+    my $task = join ' ', @$args;
+    return $stdin // '' unless length $task;
+    return $task unless defined($stdin) && $stdin =~ /\S/;
+    return "$task\n\nStandard input:\n$stdin";
+}
 sub main {
     my @args = @_;
     my %o = (model=>$ENV{WALLE_MODEL}, base=>$ENV{WALLE_BASE_URL},
@@ -349,7 +357,7 @@ sub main {
         'yes|y'=>\$o{yes}, 'timeout=i'=>\$o{timeout}, 'max-steps=i'=>\$o{max_steps}, 'help|h'=>\$o{help}) or die "Use --help\n";
     if ($o{help}) {
         print "Usage: wall-e [--model MODEL] [--yes] [--reasoning EFFORT] TASK ...\n",
-            "Runs one task and exits. With no TASK argument, the task is read from piped stdin.\n",
+            "Runs one task and exits. Piped stdin is appended to TASK, or is the task if TASK is omitted.\n",
             "Options: --base-url URL --timeout SECONDS --max-steps N\n",
             "Environment: WALLE_BASE_URL, WALLE_MODEL, WALLE_API_KEY (optional)\n",
             "Shell commands and file changes require approval on a terminal, or --yes.\n";
@@ -379,8 +387,10 @@ sub main {
         print STDERR "Read-only: no terminal for approval and no --yes, so the model can only read files\n";
     }
     if (-f 'AGENTS.md') { $o{instructions} .= "\nRoot project instructions:\n" . read_file('AGENTS.md', 65536) }
-    my $prompt = @args ? join(' ', @args) : do { local $/; <STDIN> };
-    die "Empty task\n" unless defined($prompt) && $prompt =~ /\S/;
+    # Read piped or redirected stdin; skip terminals and devices such as /dev/null.
+    my $stdin = !-t STDIN && (-p STDIN || -f STDIN || !@args) ? do { local $/; <STDIN> } : undef;
+    my $prompt = task_text(\@args, $stdin);
+    die "Empty task\n" unless $prompt =~ /\S/;
     turn(\%o, [], $prompt);
     # Denied actions mean the task did not run as asked; let scripts see that.
     if ($o{denied}) {
