@@ -13,10 +13,8 @@ Named for **Larry Wall** and **WALL-E**: a little robot that gets to work.
 
 A coding agent does not need a large software stack to be useful. wall-e starts
 with one Perl executable, four tools, and a direct connection to your model
-provider. No Node.js, npm, OpenAI SDK, or agent framework.
-
-The goal is a small dependency tree and source you can actually read. Fewer
-moving parts mean fewer things to install, update, audit, and trust.
+provider. No Node.js, npm, OpenAI SDK, or agent framework. Fewer moving parts
+mean fewer things to install, update, audit, and trust.
 
 No telemetry, automatic updates, plugin downloads, provider relay, or background
 service. The executable connects to the endpoint you configure.
@@ -26,14 +24,8 @@ service. The executable connects to the endpoint you configure.
 - Linux with Perl **5.20+** and `/bin/sh`.
 - An endpoint and model supporting Responses API function tools, plus an API
   key if your provider requires one.
-- The Perl modules below, including their dependencies.
-
-| Module | Minimum version | Purpose |
-| --- | --- | --- |
-| `HTTP::Tiny` | 0.080 | HTTP requests; part of Perl core, although older installations may need an update |
-| `IO::Socket::SSL` | 2.056 | HTTPS support |
-
-All other modules used by the executable are Perl core modules.
+- `IO::Socket::SSL` 2.056+ for HTTPS. Everything else wall-e uses ships with
+  Perl.
 
 Prefer packages from your distribution's repositories:
 
