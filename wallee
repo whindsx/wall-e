@@ -149,7 +149,7 @@ sub shell {
         open STDIN, '<', '/dev/null' or POSIX::_exit(126);
         open STDOUT, '>&', $fh or POSIX::_exit(126);
         open STDERR, '>&', $fh or POSIX::_exit(126);
-        delete $ENV{WALLE_API_KEY};
+        delete $ENV{WALLEE_API_KEY};
         exec '/bin/sh', '-c', $command or POSIX::_exit(127);
     }
     my ($status, $reason);
@@ -454,25 +454,25 @@ sub task_text {
 }
 sub main {
     my @args = @_;
-    my %o = (model=>$ENV{WALLE_MODEL}, base=>$ENV{WALLE_BASE_URL},
+    my %o = (model=>$ENV{WALLEE_MODEL}, base=>$ENV{WALLEE_BASE_URL},
         timeout=>60, max_steps=>30);
     GetOptionsFromArray(\@args, 'model=s'=>\$o{model}, 'base-url=s'=>\$o{base}, 'reasoning=s'=>\$o{reasoning},
         'yes|y'=>\$o{yes}, 'timeout=i'=>\$o{timeout}, 'max-steps=i'=>\$o{max_steps}, 'help|h'=>\$o{help}) or die "Use --help\n";
     if ($o{help}) {
-        print "Usage: wall-e [--model MODEL] [--yes] [--reasoning EFFORT] TASK ...\n",
+        print "Usage: wallee [--model MODEL] [--yes] [--reasoning EFFORT] TASK ...\n",
             "Runs one task and exits. Without TASK, prompts for it on a terminal (paste freely; Enter runs it).\n",
             "Piped stdin is appended to TASK, or is the task if TASK is omitted.\n",
             "Options: --base-url URL --timeout SECONDS --max-steps N\n",
-            "Environment: WALLE_BASE_URL, WALLE_MODEL, WALLE_API_KEY (optional)\n",
+            "Environment: WALLEE_BASE_URL, WALLEE_MODEL, WALLEE_API_KEY (optional)\n",
             "Shell commands and file changes require approval on a terminal, or --yes.\n";
         return 0;
     }
     my $ask = !@args && -t STDIN;
     die "No task: pass it as an argument, or pipe it on stdin. See --help\n" if $ask && !-t STDERR;
-    die "Set WALLE_BASE_URL or pass --base-url (e.g. https://api.openai.com/v1)\n" unless $o{base};
-    die "Set WALLE_MODEL or pass --model with your API model ID\n" unless $o{model};
-    # Only WALLE_API_KEY is used, so a provider key exported for other tools is never sent elsewhere.
-    $o{key} = $ENV{WALLE_API_KEY} if defined $ENV{WALLE_API_KEY} && length $ENV{WALLE_API_KEY};
+    die "Set WALLEE_BASE_URL or pass --base-url (e.g. https://api.openai.com/v1)\n" unless $o{base};
+    die "Set WALLEE_MODEL or pass --model with your API model ID\n" unless $o{model};
+    # Only WALLEE_API_KEY is used, so a provider key exported for other tools is never sent elsewhere.
+    $o{key} = $ENV{WALLEE_API_KEY} if defined $ENV{WALLEE_API_KEY} && length $ENV{WALLEE_API_KEY};
     die "timeout and max-steps must be positive\n" unless $o{timeout}>0 && $o{max_steps}>0;
     $o{base} = check_base($o{base});
     # Format Markdown only for a person at a terminal; pipes and files get the raw text.

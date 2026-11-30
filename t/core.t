@@ -7,7 +7,7 @@ use File::Temp qw(tempdir);
 use Cwd qw(getcwd abs_path);
 use JSON::PP qw(encode_json decode_json);
 use IO::Socket::INET;
-require './wall-e';
+require './wallee';
 my $dir = tempdir(CLEANUP=>1);
 my $cwd = getcwd();
 chdir $dir or die $!;
@@ -108,8 +108,8 @@ is($http->{requests}[0]{headers}{Authorization},'Bearer fake','key sent as beare
     ok(!exists $agent->{http}{requests}[0]{headers}{Authorization},'no Authorization header without key');
 }
 {
-    local $ENV{WALLE_API_KEY}='secret-value';
-    is(call('shell',command=>'printf "%s" "${WALLE_API_KEY-unset}"')->{output},'unset','key hidden from shell commands');
+    local $ENV{WALLEE_API_KEY}='secret-value';
+    is(call('shell',command=>'printf "%s" "${WALLEE_API_KEY-unset}"')->{output},'unset','key hidden from shell commands');
 }
 $agent->{max_steps}=1;
 $agent->{http}=bless {requests=>[]}, 'MockHTTP';
@@ -222,16 +222,16 @@ sub serve {
     }
     return ($pid, 'http://127.0.0.1:' . $server->sockport . '/v1');
 }
-sub run_walle {
+sub run_wallee {
     my ($base, @args) = @_;
-    my $out = `WALLE_BASE_URL=$base WALLE_MODEL=m '$cwd/wall-e' @args </dev/null 2>&1`;
+    my $out = `WALLEE_BASE_URL=$base WALLEE_MODEL=m '$cwd/wallee' @args </dev/null 2>&1`;
     return ($? >> 8, $out);
 }
 my $write_call = encode_json({status=>'completed', output=>[{type=>'function_call',id=>'f',call_id=>'c',name=>'write',arguments=>'{"path":"e2e.txt","content":"x"}'}]});
 my $final = encode_json({status=>'completed', output=>[{type=>'message',role=>'assistant',content=>[{type=>'output_text',text=>'Done'}]}]});
 {
     my ($pid, $base) = serve($write_call, $final);
-    my ($code, $out) = run_walle($base, "'write a file'");
+    my ($code, $out) = run_wallee($base, "'write a file'");
     waitpid $pid, 0;
     is($code, 2, 'one-shot exits 2 when an action was denied');
     like($out, qr/1 tool call\(s\) denied.*--yes/, 'denial reported');
@@ -240,7 +240,7 @@ my $final = encode_json({status=>'completed', output=>[{type=>'message',role=>'a
 }
 {
     my ($pid, $base) = serve($write_call, $final);
-    my ($code) = run_walle($base, '--yes', "'write a file'");
+    my ($code) = run_wallee($base, '--yes', "'write a file'");
     waitpid $pid, 0;
     is($code, 0, 'one-shot exits 0 when actions ran');
     ok(-e 'e2e.txt', 'approved write happened');

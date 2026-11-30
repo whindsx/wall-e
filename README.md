@@ -1,17 +1,17 @@
-# wall-e
+# wallee
 
 **A small coding robot, written in Perl.**
 
-wall-e is a Linux-first, CLI-only coding agent. Give it a task and it can read
+wallee is a Linux-first, CLI-only coding agent. Give it a task and it can read
 files, make changes, run commands, and work through the results using any
 model server that speaks the OpenAI-style Responses API: a local llama.cpp
 server or a hosted provider.
 
-Named for **Larry Wall** and **WALL-E**: a little robot that gets to work.
+Named for **Larry Wall**, creator of Perl.
 
-## Why wall-e?
+## Why wallee?
 
-A coding agent does not need a large software stack to be useful. wall-e starts
+A coding agent does not need a large software stack to be useful. wallee starts
 with one Perl executable, four tools, and a direct connection to your model
 provider. No Node.js, npm, OpenAI SDK, or agent framework. Fewer moving parts
 mean fewer things to install, update, audit, and trust.
@@ -24,7 +24,7 @@ service. The executable connects to the endpoint you configure.
 - Linux with Perl **5.20+** and `/bin/sh`.
 - An endpoint and model supporting Responses API function tools, plus an API
   key if your provider requires one.
-- `IO::Socket::SSL` 2.056+ for HTTPS. Everything else wall-e uses ships with
+- `IO::Socket::SSL` 2.056+ for HTTPS. Everything else wallee uses ships with
   Perl.
 
 Prefer packages from your distribution's repositories:
@@ -50,15 +50,15 @@ cpanm --installdeps .
 From the source directory, after installing the dependencies:
 
 ```sh
-export WALLE_BASE_URL='https://api.openai.com/v1'   # or your own server
-export WALLE_MODEL='your-api-model-id'
-export WALLE_API_KEY='your-api-key'                 # omit if not required
+export WALLEE_BASE_URL='https://api.openai.com/v1'   # or your own server
+export WALLEE_MODEL='your-api-model-id'
+export WALLEE_API_KEY='your-api-key'                 # omit if not required
 
-./wall-e --help
-./wall-e 'Explain this repository'
+./wallee --help
+./wallee 'Explain this repository'
 ```
 
-There is no default endpoint: wall-e only connects where you tell it to. Use
+There is no default endpoint: wallee only connects where you tell it to. Use
 the exact model ID your server or account offers. Results depend on the
 model's tool-calling ability; local models need a server and chat template
 that return function calls (for llama.cpp, typically `--jinja`).
@@ -67,7 +67,7 @@ To put the executable on your PATH:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m 755 wall-e "$HOME/.local/bin/wall-e"
+install -m 755 wallee "$HOME/.local/bin/wallee"
 ```
 
 To uninstall, delete that file.
@@ -78,34 +78,34 @@ Then work from your project directory:
 cd /path/to/project
 
 # Complete one task and exit.
-wall-e 'Find the failing test and fix it'
+wallee 'Find the failing test and fix it'
 
 # Or type or paste the task at a prompt.
-wall-e
+wallee
 
 # Choose a model and reasoning effort explicitly.
-wall-e --model MODEL_ID --reasoning medium 'Review the last commit'
+wallee --model MODEL_ID --reasoning medium 'Review the last commit'
 
 # Allow shell commands and file changes without approval prompts.
-wall-e --yes 'Run the tests and fix the failure'
+wallee --yes 'Run the tests and fix the failure'
 
 # Read a task from stdin.
-printf '%s\n' 'Explain this repository' | wall-e
+printf '%s\n' 'Explain this repository' | wallee
 
 # Pipe in context for the task.
-cat error.log | wall-e 'Explain this error'
+cat error.log | wallee 'Explain this error'
 ```
 
-With no task words on a terminal, wall-e prompts for the task. Pasting is safe:
+With no task words on a terminal, wallee prompts for the task. Pasting is safe:
 newlines in pasted text never start the run, and multi-line pastes show as
 `[Pasted text #1, 12 lines]`. Enter runs the task once; Backspace deletes a
 character or a whole paste, Ctrl-U clears, and Ctrl-C cancels (exit `130`).
-The task is still one-shot: when it finishes, wall-e exits. Pasting relies on
+The task is still one-shot: when it finishes, wallee exits. Pasting relies on
 the terminal's bracketed paste mode, which modern terminals and tmux support.
 
 Piped or redirected stdin is appended to the task words; with no task words,
 it is the task. Piped input leaves no terminal for approvals, so that run is
-read-only unless `--yes` is set. wall-e reads stdin to the end before starting,
+read-only unless `--yes` is set. wallee reads stdin to the end before starting,
 so with a task argument and a stdin that never closes, use `</dev/null`.
 
 ## Terminal behavior
@@ -113,7 +113,7 @@ so with a task argument and a stdin that never closes, use `</dev/null`.
 Model text goes to stdout. Tool activity, approval prompts, and errors go to
 stderr.
 
-When stdout is a terminal, wall-e formats the model's Markdown with basic ANSI
+When stdout is a terminal, wallee formats the model's Markdown with basic ANSI
 styling: bold and headings, colored code, bullets, aligned tables, and code
 blocks without their fences. This is a small built-in formatter, not a full
 Markdown renderer. Piped or redirected output stays raw Markdown, so scripts
@@ -143,10 +143,10 @@ the action.
 
 Without a terminal to ask on, and without `--yes`, the run is read-only: the
 model is offered only the `read` tool and told it cannot run commands or change
-files, and wall-e notes this on stderr. Any other tool call it makes anyway is
+files, and wallee notes this on stderr. Any other tool call it makes anyway is
 refused.
 
-Each shell call starts in wall-e's working directory with fresh shell state.
+Each shell call starts in wallee's working directory with fresh shell state.
 Use `cd subdir && ...` within a command when needed. Commands receive no
 interactive stdin.
 
@@ -154,25 +154,25 @@ interactive stdin.
 
 | Option | Environment / default |
 | --- | --- |
-| `--base-url URL` | `WALLE_BASE_URL`; required, no default |
-| `--model MODEL` | `WALLE_MODEL`; required |
+| `--base-url URL` | `WALLEE_BASE_URL`; required, no default |
+| `--model MODEL` | `WALLEE_MODEL`; required |
 | `--reasoning EFFORT` | Omitted by default; passed through to the selected model |
 | `--yes`, `-y` | Approve shell calls and file changes automatically |
 | `--timeout N` | Shell timeout in seconds; default `60` |
 | `--max-steps N` | API calls per user turn; default `30` |
 | `--help`, `-h` | Show usage and exit |
 
-Set an API key, if your provider needs one, through `WALLE_API_KEY`; without it
-no `Authorization` header is sent. wall-e deliberately ignores `OPENAI_API_KEY`
+Set an API key, if your provider needs one, through `WALLEE_API_KEY`; without it
+no `Authorization` header is sent. wallee deliberately ignores `OPENAI_API_KEY`
 and other provider variables, so a key exported for other tools is never sent
-to a server you point wall-e at. It does not save the key to a configuration
-file, and removes `WALLE_API_KEY` from the environment of shell commands. Shell
+to a server you point wallee at. It does not save the key to a configuration
+file, and removes `WALLEE_API_KEY` from the environment of shell commands. Shell
 commands otherwise inherit the process environment, including any other
 secrets in it.
 
 Endpoints must support `/responses` and use `https://` or `http://`. Plain
 HTTP works, for example for a local model on your LAN, but for any host other
-than `localhost` or `127.0.0.1` wall-e prints a warning on each start: prompts,
+than `localhost` or `127.0.0.1` wallee prints a warning on each start: prompts,
 file contents, command output and any API key travel unencrypted. Use it only
 on a network you trust. TLS certificate verification is enabled
 and HTTP redirects are disabled. HTTP requests have a 180-second timeout and
@@ -196,7 +196,7 @@ provider's broader retention policies. If a run fails partway, any actions
 already performed remain in effect.
 
 History is not trimmed or summarized. If a run outgrows the model's context
-window, the server rejects the request and wall-e stops with an error saying
+window, the server rejects the request and wallee stops with an error saying
 so (exit `1`).
 
 One-shot runs exit `0` on success and `1` on errors (API failure, step limit,
@@ -206,7 +206,7 @@ because the task did not run as asked. A read-only run (no terminal, no
 
 ## Execution boundaries
 
-wall-e runs with your user's permissions. File tools can access paths outside
+wallee runs with your user's permissions. File tools can access paths outside
 the working directory. An approved shell command has the same access as a
 command you run yourself. Approval prompts are not a sandbox or a defense
 against every form of prompt injection.
